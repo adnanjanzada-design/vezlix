@@ -1,5 +1,14 @@
 {
   "appId": "com.vezlix.app",
   "appName": "VEZLIX",
-  "webDir": "dist"
+  "webDir": "dist",
+  "server": {
+    "url": "https://vezlix.ai.studio",
+    "androidScheme": "https",
+    "allowNavigation": [
+      "vezlix.ai.studio",
+      "*.ai.studio",
+      "*.run.app"
+    ]
+  }
 }
