@@ -1,0 +1,105 @@
+name: VEZLIX Android APK Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - fix/android-apk-workflow
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Check project files
+        run: |
+          missing=0
+          for file in package.json index.html src/main.tsx; do
+            if [ ! -f "$file" ]; then
+              echo "::error::$file repository mein nahi hai. Isay upload karein."
+              missing=1
+            fi
+          done
+          if [ ! -f capacitor.config.ts ] && [ ! -f capacitor.config.json ] && [ ! -f capacitor.config.js ]; then
+            echo "::error::capacitor.config.ts repository ke root mein nahi hai. Isay upload karein."
+            missing=1
+          fi
+          exit $missing
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install --no-audit --no-fund
+          fi
+
+      - name: Check Capacitor packages
+        run: |
+          missing=0
+          for name in cli core android; do
+            if [ ! -f "node_modules/@capacitor/$name/package.json" ]; then
+              echo "::error::@capacitor/$name install nahi hai. Isay package.json mein add karein aur package-lock.json update karein."
+              missing=1
+            fi
+          done
+          [ "$missing" -eq 0 ] || exit 1
+          node -e '
+            const found = ["cli", "core", "android"].map((n) => [n, require(`./node_modules/@capacitor/${n}/package.json`).version]);
+            found.forEach(([n, v]) => console.log(`@capacitor/${n} ${v}`));
+            if (new Set(found.map(([, v]) => v.split(".")[0])).size > 1) {
+              console.log("::error::@capacitor/cli, core aur android ka major version aik jaisa hona chahiye.");
+              process.exit(1);
+            }
+          '
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Add Android platform if missing
+        run: |
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+
+      - name: Add camera and microphone permissions
+        run: |
+          manifest=android/app/src/main/AndroidManifest.xml
+          for name in CAMERA RECORD_AUDIO MODIFY_AUDIO_SETTINGS; do
+            if ! grep -q "android.permission.$name\"" "$manifest"; then
+              sed -i "s|</manifest>|    <uses-permission android:name=\"android.permission.$name\" />\n</manifest>|" "$manifest"
+            fi
+          done
+
+      - name: Sync Android
+        run: npx cap sync android
+
+      - name: Build APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: VEZLIX-Android-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
